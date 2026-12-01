@@ -10,6 +10,7 @@ from collections.abc import Mapping
 import ops
 import pydantic
 from charms.data_platform_libs.v0.data_interfaces import DatabaseRequires
+from charms.traefik_k8s.v2.ingress import IngressPerAppRequirer
 from charms.trino_k8s.v0.trino_catalog import (
     TrinoCatalog,
     TrinoCatalogProvider,
@@ -21,10 +22,16 @@ import gateway_api
 import workload
 from config import CharmConfig
 from core import catalogs, policy, upstreams, users
-from core.policy import Consumer, PolicyInputs, PolicyResult
-from exceptions import InvalidConfigError, MalformedIssuedUsersError
+from core.policy import Consumer, PolicyInputs
+from exceptions import InvalidConfigError, MalformedIssuedUsersError, PathBasedIngressError
 from gateway_api import GatewayApiClient, GatewayApiError
-from relations import backend_trino_catalog, peer, trino_catalog, trino_gateway_integration
+from relations import (
+    backend_trino_catalog,
+    ingress,
+    peer,
+    trino_catalog,
+    trino_gateway_integration,
+)
 from relations.backend_trino_catalog import RelatedBackends
 from workload import PostgresRelationModel
 
@@ -47,6 +54,11 @@ class TrinoGatewayK8SOperatorCharm(ops.CharmBase):
         )
         self._trino_catalog = TrinoCatalogRequirer(self, constants.BACKEND_TRINO_CATALOG_RELATION)
         self._trino_catalog_provider = TrinoCatalogProvider(self, constants.TRINO_CATALOG_RELATION)
+        # Created before the reconcile observers, so the library has published the gateway's
+        # port and read the provider's URL by the time a reconcile runs in the same hook.
+        self._ingress = IngressPerAppRequirer(
+            self, constants.INGRESS_RELATION, port=constants.HTTP_PORT, scheme="http"
+        )
 
         for event in (
             self.on[constants.CONTAINER_NAME].pebble_ready,
@@ -65,6 +77,8 @@ class TrinoGatewayK8SOperatorCharm(ops.CharmBase):
             self.on[constants.TRINO_GATEWAY_INTEGRATION_RELATION].relation_created,
             self.on[constants.TRINO_GATEWAY_INTEGRATION_RELATION].relation_changed,
             self.on[constants.TRINO_GATEWAY_INTEGRATION_RELATION].relation_broken,
+            self.on[constants.INGRESS_RELATION].relation_changed,
+            self.on[constants.INGRESS_RELATION].relation_broken,
             self.on[constants.PEER_RELATION].relation_created,
         ):
             framework.observe(event, self._reconcile)
@@ -130,7 +144,7 @@ class TrinoGatewayK8SOperatorCharm(ops.CharmBase):
             publish: The catalogs to publish, by consumer relation ID.
             consumers: The live consumers, by relation ID.
         """
-        url = trino_catalog.gateway_url(self.app.name, self.model.name)
+        url = self._published_url()
         for relation in self.model.relations[constants.TRINO_CATALOG_RELATION]:
             if relation.id not in publish:
                 continue
@@ -140,6 +154,20 @@ class TrinoGatewayK8SOperatorCharm(ops.CharmBase):
             trino_catalog.publish(
                 self._trino_catalog_provider, relation, secret, url, publish[relation.id]
             )
+
+    def _published_url(self) -> str:
+        """Choose the `host:port` address published to consumers.
+
+        Returns:
+            The ingress address if the provider gave a host-based one, else the in-cluster one.
+        """
+        try:
+            address = ingress.load(self._ingress)
+        except PathBasedIngressError:
+            address = None
+        if address is None:
+            return trino_catalog.gateway_url(self.app.name, self.model.name)
+        return address.authority
 
     def _policy_inputs(
         self, registered: frozenset[str], exclusions: dict[str, frozenset[str]]
@@ -235,6 +263,16 @@ class TrinoGatewayK8SOperatorCharm(ops.CharmBase):
         Args:
             event: The event that collects the statuses to report.
         """
+        self._add_workload_statuses(event)
+        self._add_input_statuses(event)
+        self._add_backend_statuses(event)
+
+    def _add_workload_statuses(self, event: ops.CollectStatusEvent) -> None:
+        """Add the statuses of Pebble, the database relation and the gateway service.
+
+        Args:
+            event: The event that collects the statuses to report.
+        """
         if not self._container.can_connect():
             event.add_status(ops.MaintenanceStatus("waiting for Pebble"))
 
@@ -247,11 +285,28 @@ class TrinoGatewayK8SOperatorCharm(ops.CharmBase):
         elif self._container.can_connect() and not workload.is_running(self._container):
             event.add_status(ops.MaintenanceStatus("gateway service is not running"))
 
+    def _add_input_statuses(self, event: ops.CollectStatusEvent) -> None:
+        """Add the Blocked statuses of an invalid configuration or ingress address.
+
+        Args:
+            event: The event that collects the statuses to report.
+        """
         try:
             self._load_config()
         except InvalidConfigError as e:
             event.add_status(ops.BlockedStatus(f"invalid catalog-exclusions: {e}"))
 
+        try:
+            ingress.load(self._ingress)
+        except PathBasedIngressError as e:
+            event.add_status(ops.BlockedStatus(str(e)))
+
+    def _add_backend_statuses(self, event: ops.CollectStatusEvent) -> None:
+        """Add the statuses of the related backends and, on the leader, the policy.
+
+        Args:
+            event: The event that collects the statuses to report.
+        """
         related = self._load_related_backends()
         messages = []
         if not related.backends and not related.skipped:
@@ -261,54 +316,44 @@ class TrinoGatewayK8SOperatorCharm(ops.CharmBase):
             messages.append(
                 f"{related.skipped} {constants.BACKEND_TRINO_CATALOG_RELATION} {noun} not ready"
             )
+
+        result = None
         if self.unit.is_leader():
-            result = self._evaluate_policy_for_status()
-            if result is not None:
-                messages.extend(self._add_policy_statuses(event, result))
+            try:
+                client = GatewayApiClient(f"http://localhost:{constants.HTTP_PORT}")
+                current = client.list_backends()
+            except GatewayApiError:
+                current = None
+            if current is not None:
+                inputs = self._policy_inputs(frozenset(b.name for b in current), {})
+                result = None if inputs is None else policy.evaluate(inputs)
+
+        if result is not None:
+            if result.refusals:
+                refused = len(set().union(*result.refusals.values()))
+                event.add_status(
+                    ops.BlockedStatus(
+                        f"{_count(refused, 'user')} refused by"
+                        f" {_count(result.refusing_backends, 'upstream')}: "
+                        + "; ".join(sorted(result.refusals))
+                    )
+                )
+            if result.conflicting_catalogs:
+                event.add_status(
+                    ops.BlockedStatus(
+                        f"{_count(len(result.conflicting_catalogs), 'catalog conflict')}"
+                        " between upstreams"
+                    )
+                )
+            counts = [
+                (result.pending_backends, "upstream", "waiting for registration"),
+                (result.pending_consumers, "consumer", "waiting for publication"),
+                (result.gaps, "confirmation gap", ""),
+            ]
+            messages.extend(
+                f"{_count(n, noun)} {suffix}".rstrip() for n, noun, suffix in counts if n
+            )
         event.add_status(ops.ActiveStatus("; ".join(messages)))
-
-    def _evaluate_policy_for_status(self) -> PolicyResult | None:
-        """Evaluate the policy from the current state, or None if the state is unavailable."""
-        try:
-            current = GatewayApiClient(f"http://localhost:{constants.HTTP_PORT}").list_backends()
-        except GatewayApiError:
-            return None
-        inputs = self._policy_inputs(frozenset(b.name for b in current), {})
-        return None if inputs is None else policy.evaluate(inputs)
-
-    @staticmethod
-    def _add_policy_statuses(event: ops.CollectStatusEvent, result: PolicyResult) -> list[str]:
-        """Add the Blocked statuses of the policy result and list its Active messages.
-
-        Args:
-            event: The event that collects the statuses to report.
-            result: The policy's decision.
-
-        Returns:
-            The non-zero waiting and gap counts, as status message parts.
-        """
-        if result.refusals:
-            refused = len(set().union(*result.refusals.values()))
-            event.add_status(
-                ops.BlockedStatus(
-                    f"{_count(refused, 'user')} refused by"
-                    f" {_count(result.refusing_backends, 'upstream')}: "
-                    + "; ".join(sorted(result.refusals))
-                )
-            )
-        if result.conflicting_catalogs:
-            event.add_status(
-                ops.BlockedStatus(
-                    f"{_count(len(result.conflicting_catalogs), 'catalog conflict')}"
-                    " between upstreams"
-                )
-            )
-        counts = [
-            (result.pending_backends, "upstream", "waiting for registration"),
-            (result.pending_consumers, "consumer", "waiting for publication"),
-            (result.gaps, "confirmation gap", ""),
-        ]
-        return [f"{_count(n, noun)} {suffix}".rstrip() for n, noun, suffix in counts if n]
 
     def _load_config(self) -> CharmConfig:
         """Load the charm configuration.

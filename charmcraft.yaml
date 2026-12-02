@@ -36,7 +36,13 @@ parts:
 charm-libs:
   - lib: data_platform_libs.data_interfaces
     version: "0"
+  - lib: grafana_k8s.grafana_dashboard
+    version: "0"
   - lib: hydra.oauth
+    version: "0"
+  - lib: loki_k8s.loki_push_api
+    version: "1"
+  - lib: prometheus_k8s.prometheus_scrape
     version: "0"
   - lib: traefik_k8s.ingress
     version: "2"
@@ -59,6 +65,10 @@ requires:
     interface: oauth
     limit: 1
     optional: true
+  logging:
+    interface: loki_push_api
+    limit: 1
+    optional: true
 
 provides:
   trino-catalog:
@@ -66,6 +76,12 @@ provides:
     optional: true
   trino-gateway-integration:
     interface: trino_gateway_integration
+    optional: true
+  metrics-endpoint:
+    interface: prometheus_scrape
+    optional: true
+  grafana-dashboard:
+    interface: grafana_dashboard
     optional: true
 
 peers:

@@ -29,7 +29,10 @@ header:
     - 'apm.lock.yaml'
     - '**/keyring_broker.py'
     - 'lib/charms/data_platform_libs/**'
+    - 'lib/charms/grafana_k8s/**'
     - 'lib/charms/hydra/**'
+    - 'lib/charms/loki_k8s/**'
+    - 'lib/charms/prometheus_k8s/**'
     - 'lib/charms/traefik_k8s/**'
     - 'lib/charms/trino_k8s/**'
   comment: on-failure

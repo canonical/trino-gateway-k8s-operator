@@ -99,6 +99,8 @@ def render_config(pg: PostgresRelationModel, auth: GatewayAuth | None = None) ->
             # headers. With it, the gateway passes the client's scheme, host and port on to
             # the backends, which build `nextUri` from them.
             "http-server.process-forwarded": True,
+            # Rendered whether or not Prometheus is related, so relating it restarts nothing.
+            "openmetrics.jmx-object-names": "|".join(constants.JVM_METRIC_BEANS),
         },
         "dataStore": {
             "jdbcUrl": f"jdbc:postgresql://{pg.endpoints}/{pg.database}",

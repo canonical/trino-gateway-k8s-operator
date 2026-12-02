@@ -27,6 +27,7 @@ def test_render_config():
             "node.environment": constants.NODE_ENVIRONMENT,
             "http-server.http.port": 8080,
             "http-server.process-forwarded": True,
+            "openmetrics.jmx-object-names": "|".join(constants.JVM_METRIC_BEANS),
         },
         "dataStore": {
             "jdbcUrl": "jdbc:postgresql://pg-0:5432/trino_gateway",

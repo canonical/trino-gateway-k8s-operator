@@ -10,6 +10,15 @@ CONFIG_PATH = "/etc/trino-gateway/config.yaml"
 WORKLOAD_USER = "_daemon_"
 HTTP_PORT = 8080
 DEFAULT_ROUTING_GROUP = "adhoc"
+# JMX beans the gateway adds to `/metrics`, which by default carries only its own beans. Not
+# `java.lang:type=Runtime`: the gateway's OpenMetrics exporter fails the whole request on one of
+# its composite attributes.
+JVM_METRIC_BEANS = (
+    "java.lang:type=Memory",
+    "java.lang:type=GarbageCollector,*",
+    "java.lang:type=Threading",
+    "java.lang:type=OperatingSystem",
+)
 # Identifies this deployment in telemetry; must match [a-z0-9][_a-z0-9]*.
 NODE_ENVIRONMENT = "trino_gateway_k8s"
 
@@ -19,6 +28,9 @@ TRINO_CATALOG_RELATION = "trino-catalog"
 TRINO_GATEWAY_INTEGRATION_RELATION = "trino-gateway-integration"
 INGRESS_RELATION = "ingress"
 OAUTH_RELATION = "oauth"
+LOGGING_RELATION = "logging"
+METRICS_ENDPOINT_RELATION = "metrics-endpoint"
+GRAFANA_DASHBOARD_RELATION = "grafana-dashboard"
 PEER_RELATION = "peer"
 ISSUED_USERS_KEY = "issued-users"
 REQUESTED_USERS_KEY = "requested_users"

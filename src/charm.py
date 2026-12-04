@@ -10,7 +10,10 @@ from collections.abc import Mapping
 import ops
 import pydantic
 from charms.data_platform_libs.v0.data_interfaces import DatabaseRequires
+from charms.grafana_k8s.v0.grafana_dashboard import GrafanaDashboardProvider
 from charms.hydra.v0.oauth import ClientConfigError, OAuthRequirer
+from charms.loki_k8s.v1.loki_push_api import LogForwarder
+from charms.prometheus_k8s.v0.prometheus_scrape import MetricsEndpointProvider
 from charms.traefik_k8s.v2.ingress import IngressPerAppRequirer
 from charms.trino_k8s.v0.trino_catalog import (
     TrinoCatalog,
@@ -29,6 +32,7 @@ from gateway_api import GatewayApiClient, GatewayApiError
 from relations import (
     backend_trino_catalog,
     ingress,
+    metrics_endpoint,
     oauth,
     peer,
     trino_catalog,
@@ -63,6 +67,15 @@ class TrinoGatewayK8SOperatorCharm(ops.CharmBase):
             self, constants.INGRESS_RELATION, port=constants.HTTP_PORT, scheme="http"
         )
         self._oauth = OAuthRequirer(self, relation_name=constants.OAUTH_RELATION)
+        self._metrics_endpoint = MetricsEndpointProvider(
+            self,
+            relation_name=constants.METRICS_ENDPOINT_RELATION,
+            jobs=metrics_endpoint.scrape_jobs(),
+        )
+        self._log_forwarder = LogForwarder(self, relation_name=constants.LOGGING_RELATION)
+        self._grafana_dashboards = GrafanaDashboardProvider(
+            self, relation_name=constants.GRAFANA_DASHBOARD_RELATION
+        )
 
         for event in (
             self.on[constants.CONTAINER_NAME].pebble_ready,

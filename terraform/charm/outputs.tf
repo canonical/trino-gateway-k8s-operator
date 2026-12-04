@@ -17,7 +17,7 @@ output "offers" {
 }
 
 output "provides" {
-  description = "Provided endpoints keyed by name, each `{ kind = \"endpoint\", name = <application name>, endpoint = <relation endpoint> }`: `trino_catalog` (`trino_catalog` interface) and `trino_gateway_integration` (`trino_gateway_integration` interface)."
+  description = "Provided endpoints keyed by name, each `{ kind = \"endpoint\", name = <application name>, endpoint = <relation endpoint> }`: `trino_catalog` (`trino_catalog` interface), `trino_gateway_integration` (`trino_gateway_integration` interface), `metrics_endpoint` (`prometheus_scrape` interface) and `grafana_dashboard` (`grafana_dashboard` interface)."
   value = {
     for key, endpoint in local.provided_endpoints : key => {
       kind     = "endpoint"
@@ -28,7 +28,7 @@ output "provides" {
 }
 
 output "requires" {
-  description = "Required endpoints keyed by name, each `{ kind = \"endpoint\", name = <application name>, endpoint = <relation endpoint> }`: `postgresql` (`postgresql_client` interface), `backend_trino_catalog` (`trino_catalog` interface, optional), `ingress` (`ingress` interface, optional) and `oauth` (`oauth` interface, optional)."
+  description = "Required endpoints keyed by name, each `{ kind = \"endpoint\", name = <application name>, endpoint = <relation endpoint> }`: `postgresql` (`postgresql_client` interface), `backend_trino_catalog` (`trino_catalog` interface, optional), `ingress` (`ingress` interface, optional), `oauth` (`oauth` interface, optional) and `logging` (`loki_push_api` interface, optional)."
   value = {
     for key, endpoint in local.required_endpoints : key => {
       kind     = "endpoint"

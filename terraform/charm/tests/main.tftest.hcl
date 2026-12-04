@@ -29,8 +29,8 @@ run "basic_deploy" {
   }
 
   assert {
-    condition     = keys(output.provides) == ["trino_catalog", "trino_gateway_integration"]
-    error_message = "Trino Gateway should provide the trino_catalog and trino_gateway_integration endpoints"
+    condition     = keys(output.provides) == ["grafana_dashboard", "metrics_endpoint", "trino_catalog", "trino_gateway_integration"]
+    error_message = "Trino Gateway should provide the trino_catalog, trino_gateway_integration, metrics_endpoint and grafana_dashboard endpoints"
   }
 
   assert {
@@ -41,6 +41,16 @@ run "basic_deploy" {
   assert {
     condition     = output.provides.trino_gateway_integration.endpoint == "trino-gateway-integration" && output.provides.trino_gateway_integration.name == "trino-gateway-k8s"
     error_message = "trino_gateway_integration provider did not reference the application endpoint"
+  }
+
+  assert {
+    condition     = output.provides.metrics_endpoint.endpoint == "metrics-endpoint" && output.provides.metrics_endpoint.name == "trino-gateway-k8s"
+    error_message = "metrics_endpoint provider did not reference the application endpoint"
+  }
+
+  assert {
+    condition     = output.provides.grafana_dashboard.endpoint == "grafana-dashboard" && output.provides.grafana_dashboard.name == "trino-gateway-k8s"
+    error_message = "grafana_dashboard provider did not reference the application endpoint"
   }
 }
 
@@ -66,8 +76,8 @@ run "postgresql_requirement" {
   }
 
   assert {
-    condition     = keys(output.requires) == ["backend_trino_catalog", "ingress", "oauth", "postgresql"]
-    error_message = "Trino Gateway should only require the postgresql, backend_trino_catalog, ingress and oauth endpoints"
+    condition     = keys(output.requires) == ["backend_trino_catalog", "ingress", "logging", "oauth", "postgresql"]
+    error_message = "Trino Gateway should only require the postgresql, backend_trino_catalog, ingress, oauth and logging endpoints"
   }
 
   assert {
@@ -88,6 +98,11 @@ run "postgresql_requirement" {
   assert {
     condition     = output.requires.postgresql.endpoint == "postgresql" && output.requires.postgresql.name == "trino-gateway-k8s"
     error_message = "postgresql requirement did not reference the application endpoint"
+  }
+
+  assert {
+    condition     = output.requires.logging.endpoint == "logging" && output.requires.logging.name == "trino-gateway-k8s"
+    error_message = "logging requirement did not reference the application endpoint"
   }
 }
 

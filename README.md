@@ -299,6 +299,37 @@ so logins fail with a provider that uses a self-signed or private certificate au
 
 When the `oauth` relation is removed, the web UI and REST API return to unauthenticated access.
 
+## Observe the gateway
+
+The charm has three optional relations to the Canonical Observability Stack (COS). Relating or
+removing them does not restart the gateway.
+
+```shell
+juju integrate trino-gateway-k8s:metrics-endpoint <prometheus>:metrics-endpoint
+juju integrate trino-gateway-k8s:logging <loki>:logging
+juju integrate trino-gateway-k8s:grafana-dashboard <grafana>:grafana-dashboard
+```
+
+- `metrics-endpoint`, using the `prometheus_scrape` interface, makes Prometheus scrape the
+  gateway's OpenMetrics endpoint, `/metrics` on port `8080` of every unit, without
+  authentication. Besides the gateway's own metrics, it carries the JVM's memory, garbage
+  collector, threading and operating system metrics.
+- `logging`, using the `loki_push_api` interface, forwards the gateway's logs to Loki through
+  Pebble, as the gateway writes them: each line of a Java stack trace is its own entry.
+- `grafana-dashboard`, using the `grafana_dashboard` interface, gives Grafana a dashboard of
+  the gateway's backends, proxied requests, HTTP server and JVM, filtered by the Juju topology.
+
+All metrics and logs carry the Juju topology labels, such as `juju_model` and
+`juju_application`.
+
+The gateway writes the name of each backend into the names of its per-backend metrics, such as
+`io_trino_gateway_ha_router_name_ClusterStats_cluster_id_trino_b1_TrinoStatusHealthy`. The
+scrape job moves it into a `backend` label, so Prometheus stores one metric per measurement,
+such as `io_trino_gateway_ha_router_name_ClusterStats_TrinoStatusHealthy{backend="trino_b1"}`.
+The label value is the backend name as the gateway writes it into metric names, with characters
+such as `-` replaced by `_`: the backend `trino-b1` has the label `backend="trino_b1"`, which
+differs from the name shown in the gateway's web UI.
+
 ## Connect a client
 
 Clients connect to the gateway at its ingress address, as described in

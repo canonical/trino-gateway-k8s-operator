@@ -13,6 +13,7 @@ requires-python = ">=3.12"
 # 'charm-libs' block in charmcraft.yaml, run `charmcraft fetch-libs` to download the libraries,
 # then inspect the libraries for dependencies specified in PYDEPS. List those dependencies here.
 dependencies = [
+    "cosl~=1.12",
     "jsonschema~=4.26",
     "ops~=3.7",
     "pydantic~=2.13",
@@ -71,6 +72,7 @@ filterwarnings = [
     "ignore:unclosed file .*:ResourceWarning",
     "ignore:Exception ignored while finalizing file.*:pytest.PytestUnraisableExceptionWarning",
     "ignore:JujuVersion.from_environ\\(\\) is deprecated:DeprecationWarning:charms\\.data_platform_libs\\.v0\\.data_interfaces",
+    "ignore:JujuVersion.from_environ\\(\\) is deprecated:DeprecationWarning:charms\\.loki_k8s\\.v1\\.loki_push_api",
 ]
 
 # Linting tools configuration

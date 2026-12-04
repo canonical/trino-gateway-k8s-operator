@@ -25,6 +25,7 @@ COS_CHANNEL = "dev/edge"
 # A dash in the name shows the gateway's name cleanup in the `backend` label.
 TRINO = "trino-b1"
 BACKEND_LABEL = "trino_b1"
+APPS = (APP, POSTGRESQL, TRINO, PROMETHEUS, LOKI, GRAFANA)
 RELATIONS = (
     (f"{APP}:metrics-endpoint", f"{PROMETHEUS}:metrics-endpoint"),
     (f"{APP}:logging", f"{LOKI}:logging"),
@@ -87,8 +88,8 @@ class TestCos:
         juju.integrate(APP, POSTGRESQL)
         relate_upstream(juju, APP, TRINO)
         juju.wait(
-            lambda s: jubilant.all_active(s, APP, POSTGRESQL, TRINO, PROMETHEUS, LOKI, GRAFANA),
-            error=lambda s: jubilant.any_error(s, APP, POSTGRESQL, TRINO),
+            lambda s: jubilant.all_active(s, *APPS),
+            error=lambda s: jubilant.any_error(s, *APPS),
             timeout=30 * 60,
         )
         _wait_for(lambda: "TrinoStatusHealthy" in gateway_request(juju, "/metrics").decode())
@@ -98,8 +99,8 @@ class TestCos:
         for gateway_endpoint, cos_endpoint in RELATIONS:
             juju.integrate(gateway_endpoint, cos_endpoint)
         juju.wait(
-            lambda s: jubilant.all_active(s, APP, PROMETHEUS, LOKI, GRAFANA),
-            error=lambda s: jubilant.any_error(s, APP),
+            lambda s: jubilant.all_active(s, *APPS),
+            error=lambda s: jubilant.any_error(s, *APPS),
             timeout=15 * 60,
         )
 
@@ -169,11 +170,11 @@ class TestCos:
             juju.remove_relation(gateway_endpoint, cos_endpoint)
         juju.wait(
             lambda s: (
-                jubilant.all_active(s, APP)
+                jubilant.all_active(s, *APPS)
                 and not s.apps[APP].relations.keys()
                 & {"metrics-endpoint", "logging", "grafana-dashboard"}
             ),
-            error=lambda s: jubilant.any_error(s, APP),
+            error=lambda s: jubilant.any_error(s, *APPS),
             timeout=10 * 60,
         )
 
